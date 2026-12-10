@@ -1199,19 +1199,23 @@ function sharedRowAvatar(page, concept) {
   }));
   check('escritorio ancho: aparece la barra lateral y se oculta la de pestañas', desktopLayout.sidenav === 'flex' && desktopLayout.tabbar === 'none', JSON.stringify(desktopLayout));
 
-  const chipsDesktop = await page.evaluate(() => {
-    const el = document.querySelector('.chips');
-    if (!el) return null;
-    const cs = getComputedStyle(el);
+  // Los filtros de Movimientos (Tipo/Cuenta/Categoría/Programado) ahora son una sola barra
+  // con un <select> nativo cada uno (antes: chips/seg mostrando todas las opciones, que en
+  // escritorio se desbordaban o envolvían a varias filas). Con un <select>, sin importar
+  // cuántas cuentas o categorías haya, la barra nunca se corta ni se desborda del viewport.
+  const filterBarsDesktop = await page.evaluate(() => {
+    const bars = [...document.querySelectorAll('#s-movimientos .filter-bar')];
     const viewportW = window.innerWidth;
-    const chips = [...el.querySelectorAll('.chip')];
-    const clipped = chips.some((c) => c.getBoundingClientRect().right > viewportW + 1);
-    return { flexWrap: cs.flexWrap, overflowX: cs.overflowX, chipCount: chips.length, clipped };
+    return {
+      count: bars.length,
+      allSelects: bars.every((b) => !!b.querySelector('select')),
+      clipped: bars.some((b) => b.getBoundingClientRect().right > viewportW + 1),
+    };
   });
   check(
-    'escritorio ancho: los chips de cuenta en Movimientos envuelven en vez de cortarse sin forma de hacer scroll',
-    !!chipsDesktop && chipsDesktop.flexWrap === 'wrap' && chipsDesktop.overflowX !== 'auto' && !chipsDesktop.clipped,
-    JSON.stringify(chipsDesktop)
+    'escritorio ancho: los filtros de Movimientos (Tipo/Cuenta/Categoría/Programado) son una barra con un <select> cada uno, y ninguna se corta contra el borde',
+    filterBarsDesktop.count === 4 && filterBarsDesktop.allSelects && !filterBarsDesktop.clipped,
+    JSON.stringify(filterBarsDesktop)
   );
 
   // ---------- Regresión: laptop con poca altura de ventana SÍ debe activar escritorio ----------
@@ -1323,7 +1327,7 @@ function sharedRowAvatar(page, concept) {
     await progPage.waitForTimeout(700);
     await progPage.evaluate(() => document.querySelector('.tabbar [data-tab="movimientos"]').click());
     await progPage.waitForTimeout(300);
-    await progPage.evaluate(() => document.querySelector('[data-action="seg"][data-v="pending"]').click());
+    await progPage.selectOption('[data-filter="seg"]', 'pending');
     await progPage.waitForTimeout(300);
     await progPage.evaluate(() => document.querySelector('[data-action="month"][data-d="1"]').click());
     await progPage.waitForTimeout(400);
@@ -1654,7 +1658,7 @@ function sharedRowAvatar(page, concept) {
     await confirmPage.waitForTimeout(700);
     await confirmPage.evaluate(() => document.querySelector('.tabbar [data-tab="movimientos"]').click());
     await confirmPage.waitForTimeout(300);
-    await confirmPage.evaluate(() => document.querySelector('[data-action="seg"][data-v="pending"]').click());
+    await confirmPage.selectOption('[data-filter="seg"]', 'pending');
     await confirmPage.waitForTimeout(300);
     // El pago de ejemplo (pendiente) está fechado el día 22 del mes siguiente a hoy.
     await confirmPage.evaluate(() => document.querySelector('[data-action="month"][data-d="1"]').click());
@@ -1689,7 +1693,7 @@ function sharedRowAvatar(page, concept) {
     const todayStr = await confirmDatePage.evaluate(() => new Date().toLocaleDateString('en-CA'));
     await confirmDatePage.evaluate(() => document.querySelector('.tabbar [data-tab="movimientos"]').click());
     await confirmDatePage.waitForTimeout(300);
-    await confirmDatePage.evaluate(() => document.querySelector('[data-action="seg"][data-v="pending"]').click());
+    await confirmDatePage.selectOption('[data-filter="seg"]', 'pending');
     await confirmDatePage.waitForTimeout(300);
     // El pago de ejemplo (pendiente) está fechado el día 22 del mes siguiente a hoy.
     await confirmDatePage.evaluate(() => document.querySelector('[data-action="month"][data-d="1"]').click());
@@ -2022,7 +2026,7 @@ function sharedRowAvatar(page, concept) {
     if (msiId) {
       await msiPage.evaluate(() => document.querySelector('.tabbar [data-tab="movimientos"]').click());
       await msiPage.waitForTimeout(300);
-      await msiPage.evaluate(() => document.querySelector('[data-action="seg"][data-v="done"]')?.click());
+      await msiPage.selectOption('[data-filter="seg"]', 'done');
       await msiPage.waitForTimeout(300);
       await msiPage.evaluate((id) => document.querySelector(`[data-action="edit"][data-id="${id}"]`)?.click(), msiId);
       await msiPage.waitForTimeout(400);
@@ -3292,7 +3296,7 @@ function sharedRowAvatar(page, concept) {
     );
     // El pago "payment" (programado) se eliminó: cambiar al segmento "Programados" no debe
     // mostrarlo.
-    await csvPage.evaluate(() => document.querySelector('#s-movimientos .seg [data-action="seg"][data-v="pending"]').click());
+    await csvPage.selectOption('#s-movimientos [data-filter="seg"]', 'pending');
     await csvPage.waitForTimeout(300);
     const pendingConcepts = await csvPage.evaluate(() => [...document.querySelectorAll('#mov-list .t1')].map((e) => e.textContent.trim()));
     check(
@@ -3513,7 +3517,7 @@ function sharedRowAvatar(page, concept) {
       (await movCount()) === 4,
       String(await movCount())
     );
-    check('Movimientos: el selector "Programado" por default queda en "Todos" (no en "Realizados" como antes)', await movPage.evaluate(() => document.querySelector('[data-action="seg"][data-v="all"]')?.getAttribute('aria-pressed') === 'true'));
+    check('Movimientos: el selector "Programado" por default queda en "Todos" (no en "Realizados" como antes)', await movPage.evaluate(() => document.querySelector('[data-filter="seg"]')?.value === 'all'));
 
     const disponibleAntes = await kpiText('Disponible hoy');
     const patrimonioAntes = await kpiText('Patrimonio neto');
@@ -3531,7 +3535,7 @@ function sharedRowAvatar(page, concept) {
 
     // Filtro Tipo = Gasto: ya no debe verse el ingreso; "Ingresos (filtro)" cae a 0 y
     // "Egresos (filtro)" no cambia (no había gastos excluidos).
-    await movPage.click('[data-action="ftipo"][data-id="expense"]');
+    await movPage.selectOption('[data-filter="ftipo"]', 'expense');
     await movPage.waitForTimeout(300);
     check('Movimientos: filtro Tipo = Gasto deja solo los 3 gastos (ejemplo + B + C)', (await movCount()) === 3, String(await movCount()));
     const egresosTrasGasto = await kpiText('Egresos (filtro)');
@@ -3540,7 +3544,7 @@ function sharedRowAvatar(page, concept) {
 
     // Combinar + Categoría = Transporte: deja solo B y C (el gasto de ejemplo no tiene
     // categoría asignada).
-    await movPage.click('[data-action="fcat"][data-id="Transporte"]');
+    await movPage.selectOption('[data-filter="fcat"]', 'Transporte');
     await movPage.waitForTimeout(300);
     check('Movimientos: Tipo = Gasto + Categoría = Transporte deja solo B y C (2 movimientos)', (await movCount()) === 2, String(await movCount()));
     check(
@@ -3549,7 +3553,7 @@ function sharedRowAvatar(page, concept) {
     );
 
     // Combinar + Cuenta = Efectivo (cash): deja solo B (C es desde "bank").
-    await movPage.click('[data-action="acct"][data-id="cash"]');
+    await movPage.selectOption('[data-filter="acct"]', 'cash');
     await movPage.waitForTimeout(300);
     check('Movimientos: + Cuenta = Efectivo deja solo B (1 movimiento, ya que C es desde "bank")', (await movCount()) === 1, String(await movCount()));
     check(
@@ -3558,13 +3562,13 @@ function sharedRowAvatar(page, concept) {
     );
 
     // + Programado = Realizado: B es "done", así que no cambia nada.
-    await movPage.click('[data-action="seg"][data-v="done"]');
+    await movPage.selectOption('[data-filter="seg"]', 'done');
     await movPage.waitForTimeout(300);
     check('Movimientos: + Programado = Realizado no quita a B (sigue habiendo 1 movimiento, B es "done")', (await movCount()) === 1, String(await movCount()));
 
     // + Programado = Programado (en vez de Realizado): ahora no queda nada (B es "done", no
     // "pending"), y se muestra el mensaje de "ningún movimiento coincide".
-    await movPage.click('[data-action="seg"][data-v="pending"]');
+    await movPage.selectOption('[data-filter="seg"]', 'pending');
     await movPage.waitForTimeout(300);
     check('Movimientos: cambiar a Programado = Programado deja 0 movimientos (B es "done", no "pending")', (await movCount()) === 0, String(await movCount()));
     check(
@@ -3586,10 +3590,10 @@ function sharedRowAvatar(page, concept) {
 
     // Quita los 4 filtros (Todos/Todas/Todas/Todos) y confirma que la lista vuelve a los 4
     // movimientos originales — ningún filtro quedó "pegado".
-    await movPage.click('[data-action="ftipo"][data-id="all"]');
-    await movPage.click('[data-action="fcat"][data-id="all"]');
-    await movPage.click('[data-action="acct"][data-id="all"]');
-    await movPage.click('[data-action="seg"][data-v="all"]');
+    await movPage.selectOption('[data-filter="ftipo"]', 'all');
+    await movPage.selectOption('[data-filter="fcat"]', 'all');
+    await movPage.selectOption('[data-filter="acct"]', 'all');
+    await movPage.selectOption('[data-filter="seg"]', 'all');
     await movPage.waitForTimeout(300);
     check('Movimientos: al quitar los 4 filtros (volver a "Todos"/"Todas") se ven de nuevo los 4 movimientos', (await movCount()) === 4, String(await movCount()));
 

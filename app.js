@@ -232,6 +232,12 @@ function next30Modal(){
 // Etiquetas cortas de "Tipo" para los chips de filtro (las de `kinds`, reusadas en el
 // formulario de movimiento, son más largas de lo que conviene para un chip).
 const kindFilterLabels={expense:'Gasto',income:'Ingreso',transfer:'Transferencia',payment:'Pago',msi:'MSI'};
+// Cada filtro de Movimientos es una sola barra con un <select> nativo (en vez de chips/seg
+// mostrando todas las opciones a la vez), para que se vea limpio sin importar cuántas
+// cuentas o categorías tenga la persona. El valor elegido se escucha con un solo listener
+// delegado de 'change' (ver más abajo, junto al de 'click'), igual que data-action para
+// clics.
+function filterBar(label,filterKey,options,value){return `<label class="filter-bar"><span class="fb-label">${esc(label)}</span><select data-filter="${filterKey}" aria-label="Filtrar por ${esc(label.toLowerCase())}">${Object.entries(options).map(([k,l])=>`<option value="${esc(k)}" ${k===value?'selected':''}>${esc(l)}</option>`).join('')}</select></label>`;}
 // Todos los movimientos del mes en curso (ui.month) que cumplen los 5 filtros combinables
 // (Tipo, Cuenta, Categoría, Programado) más la búsqueda de texto — sin agrupar por fecha
 // todavía. Lo usan tanto movList() (para pintar la lista) como las tarjetas de Ingresos /
@@ -258,7 +264,7 @@ function movFilteredTotals(){
   return {cur,inc,exp};
 }
 function vMovimientos(){
-  ensureCurrency();const m=ui.month,cur=ui.currency;const segIdx=ui.seg==='all'?0:ui.seg==='done'?1:2;
+  ensureCurrency();const m=ui.month,cur=ui.currency;
   const monthRows=state.transactions.filter(t=>t.date.startsWith(m));const nd=monthRows.filter(t=>t.status==='done').length,np=monthRows.filter(t=>t.status==='pending').length;
   // Disponible hoy y Patrimonio neto son SIEMPRE generales (de todas tus cuentas, sin
   // importar los filtros de esta pantalla); Ingresos y Egresos sí responden a los filtros.
@@ -268,10 +274,10 @@ function vMovimientos(){
   <div style="display:flex;gap:8px">${currencies().length>1?`<button class="pill" data-action="currency" aria-label="Cambiar moneda, actual ${cur}">${cur}<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>`:''}</div></div>
   <div style="display:flex;flex-direction:column;gap:10px">
     <div class="row-between" style="padding:0 4px"><h3 style="color:var(--muted);font-size:14px">Mes y año</h3><div style="display:flex;gap:8px;align-items:center"><button class="icon-btn" data-action="month" data-d="-1" aria-label="Mes anterior">‹</button><input id="mov-month" type="month" value="${esc(m)}" aria-label="Elegir mes y año" style="background:var(--surface2);border:0;border-radius:10px;color:var(--text);padding:8px 10px;font-size:14px"><button class="icon-btn" data-action="month" data-d="1" aria-label="Mes siguiente">›</button></div></div>
-    <div><h3 style="padding:0 4px;color:var(--muted);font-size:14px;margin-bottom:6px">Tipo</h3><div class="chips">${Object.entries({all:'Todos',...kindFilterLabels}).map(([k,l])=>`<button class="chip" data-action="ftipo" data-id="${esc(k)}" aria-pressed="${ui.fKind===k}">${esc(l)}</button>`).join('')}</div></div>
-    <div><h3 style="padding:0 4px;color:var(--muted);font-size:14px;margin-bottom:6px">Cuenta</h3><div class="chips">${[['all','Todas']].concat(visibleActive().map(a=>[a.id,a.name])).map(([id,n])=>`<button class="chip" data-action="acct" data-id="${esc(id)}" aria-pressed="${ui.acct===id}">${esc(n)}</button>`).join('')}</div></div>
-    <div><h3 style="padding:0 4px;color:var(--muted);font-size:14px;margin-bottom:6px">Categoría</h3><div class="chips">${[['all','Todas']].concat(CATEGORIES.map(c=>[c,c])).map(([k,l])=>`<button class="chip" data-action="fcat" data-id="${esc(k)}" aria-pressed="${ui.fCat===k}">${esc(l)}</button>`).join('')}</div></div>
-    <div><h3 style="padding:0 4px;color:var(--muted);font-size:14px;margin-bottom:6px">Programado</h3><div class="seg" style="grid-template-columns:repeat(3,minmax(0,1fr))"><span class="thumb" style="width:calc(33.333% - 2px);transform:translateX(${segIdx*100}%)"></span><button data-action="seg" data-v="all" aria-pressed="${ui.seg==='all'}" style="font-size:13px">Todos · ${nd+np}</button><button data-action="seg" data-v="done" aria-pressed="${ui.seg==='done'}" style="font-size:13px">Realizados · ${nd}</button><button data-action="seg" data-v="pending" aria-pressed="${ui.seg==='pending'}" style="font-size:13px">Programados · ${np}</button></div></div>
+    ${filterBar('Tipo','ftipo',{all:'Todos',...kindFilterLabels},ui.fKind)}
+    ${filterBar('Cuenta','acct',Object.fromEntries([['all','Todas'],...visibleActive().map(a=>[a.id,a.name])]),ui.acct)}
+    ${filterBar('Categoría','fcat',Object.fromEntries([['all','Todas'],...CATEGORIES.map(c=>[c,c])]),ui.fCat)}
+    ${filterBar('Programado','seg',{all:`Todos · ${nd+np}`,done:`Realizados · ${nd}`,pending:`Programados · ${np}`},ui.seg)}
     <label class="search"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#9A9BA6" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Buscar movimientos</span><input id="q" type="search" placeholder="Buscar concepto, categoría o negocio" value="${esc(ui.q)}"></label>
   </div>
   <div class="grid2">
@@ -951,6 +957,15 @@ document.addEventListener('click',e=>{
 /* ========================================================================
    Eventos
    ======================================================================== */
+// Filtros de Movimientos (Tipo/Cuenta/Categoría/Programado): cada uno es un <select>
+// nativo con data-filter (ver filterBar()), así que se escuchan por 'change' en vez de
+// por 'click' con data-action, a diferencia del resto de los controles de la app.
+document.addEventListener('change',e=>{
+  const s=e.target.closest('[data-filter]');if(!s)return;
+  const map={ftipo:'fKind',acct:'acct',fcat:'fCat',seg:'seg'};
+  const key=map[s.dataset.filter];if(!key)return;
+  ui[key]=s.value;render('movimientos');
+});
 document.addEventListener('click',e=>{
   const b=e.target.closest('[data-tab],[data-action]');if(!b)return;
   if(b.dataset.tab&&!b.dataset.action){setTab(b.dataset.tab);return;}
@@ -973,10 +988,6 @@ document.addEventListener('click',e=>{
     case 'next30-modal':next30Modal();break;
     case 'month':ui.month=monthDate(ui.month+'-01',Number(b.dataset.d),1).slice(0,7);render('movimientos');break;
     case 'cal-month':ui.calMonth=monthDate(ui.calMonth+'-01',Number(b.dataset.d),1).slice(0,7);render('calendario');break;
-    case 'seg':ui.seg=b.dataset.v;render('movimientos');break;
-    case 'acct':ui.acct=id;render('movimientos');break;
-    case 'ftipo':ui.fKind=id;render('movimientos');break;
-    case 'fcat':ui.fCat=id;render('movimientos');break;
     case 'day':ui.selDay=b.dataset.d;{const sc=document.querySelector('[data-key="calendario"]'),y=sc?sc.scrollTop:0;render('calendario');if(sc)sc.scrollTop=y;}break;
     case 'edit':id&&id.startsWith('stx:')?editSharedTxForm(id):transactionForm(state.transactions.find(t=>t.id===id));break;
     case 'confirm':transactionForm({...state.transactions.find(t=>t.id===id),status:'done'},true);break;

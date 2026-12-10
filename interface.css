@@ -90,10 +90,10 @@ h3{margin:0;font-size:17px;font-weight:600}
 .seg .thumb{position:absolute;left:3px;top:3px;height:38px;border-radius:19px;background:var(--surface);box-shadow:0 1px 3px rgba(0,0,0,.25);transition:transform .45s var(--spring)}
 .seg button{position:relative;font-size:15px;font-weight:600;color:var(--muted);border-radius:19px}
 .seg button[aria-pressed="true"]{color:var(--text)}
-.chips{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;margin:0 -16px;padding:0 16px}
-.chips::-webkit-scrollbar{display:none}
-.chip{height:40px;padding:0 16px;border-radius:20px;border:1px solid var(--line);background:var(--field);font-size:14px;font-weight:500;white-space:nowrap;flex-shrink:0}
-.chip[aria-pressed="true"]{background:var(--text);color:var(--bg);border-color:var(--text);font-weight:600}
+.filter-bar{display:flex;align-items:center;gap:10px;min-height:48px;padding:0 14px;border-radius:16px;border:1px solid var(--line);background:var(--field)}
+.filter-bar .fb-label{font-size:14px;color:var(--muted);flex-shrink:0}
+.filter-bar select{flex:1;min-width:0;border:none;background-color:transparent;appearance:none;-webkit-appearance:none;font-size:15px;font-weight:600;color:var(--text);padding:12px 22px 12px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background-image:url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0naHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmcnIHZpZXdCb3g9JzAgMCAyNCAyNCcgZmlsbD0nbm9uZScgc3Ryb2tlPScjOUE5QkE2JyBzdHJva2Utd2lkdGg9JzIuMicgc3Ryb2tlLWxpbmVjYXA9J3JvdW5kJyBzdHJva2UtbGluZWpvaW49J3JvdW5kJz48cGF0aCBkPSdNNiA5bDYgNiA2LTYnLz48L3N2Zz4=");background-repeat:no-repeat;background-position:right center;background-size:16px 16px}
+.filter-bar select option{background:var(--surface2);color:var(--text)}
 .search{display:flex;align-items:center;gap:8px;height:46px;border-radius:23px;background:var(--field);border:1px solid var(--line);padding:0 16px}
 .search input{border:none;background:transparent;outline:none;font-size:16px;flex:1;min-width:0}
 .account-group{display:flex;flex-direction:column;gap:8px}
@@ -246,7 +246,6 @@ body.sheet-open .sheet{transform:none}
   .side-foot{margin-top:auto;padding:10px 12px;font-size:11px;letter-spacing:.1em;color:var(--muted);text-transform:uppercase}
   .wallets{overflow-x:visible;flex-wrap:wrap;margin:0;padding:0}
   .wallet{width:200px}
-  .chips{overflow-x:visible;flex-wrap:wrap;margin:0;padding:0}
   .grid2{gap:16px}
   .card{padding:26px}
   h1{font-size:38px}
