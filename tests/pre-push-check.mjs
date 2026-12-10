@@ -3621,6 +3621,152 @@ function sharedRowAvatar(page, concept) {
     await movPage.close();
   }
 
+  // ---------- Tab "Budget": presupuestos de gasto por categoría + ingreso esperado ----------
+  // Pedido 2026-12: nueva tab "Budget" donde se definen presupuestos de gasto por categoría
+  // (comparados contra lo realmente gastado) y un ingreso esperado (comparado contra el
+  // ingreso real), ambos definidos una sola vez y reutilizados cada mes. Se usa la divisa CAD
+  // para esta prueba porque, en este punto de la suite, ya existen cuentas en CAD (de la
+  // prueba de conversión de divisas) pero ninguna con movimientos todavía, así que los
+  // totales de ingreso/gasto en CAD parten en $0 y los montos que se agregan aquí quedan
+  // exactos, sin mezclarse con los movimientos en MXN que acumulan las demás pruebas.
+  {
+    const budPage = await context.newPage();
+    const budErrors = [];
+    budPage.on('pageerror', (e) => budErrors.push(e.message));
+    await budPage.goto(BASE, { waitUntil: 'networkidle' });
+    await budPage.waitForTimeout(700);
+    const tapB = (sel) => budPage.evaluate((s) => document.querySelector(s)?.click(), sel);
+    const textB = (sel) => budPage.evaluate((s) => document.querySelector(s)?.textContent.trim() ?? null, sel);
+
+    // Cuenta CAD nueva, con un gasto y un ingreso "done" este mes, para tener actuales
+    // exactos y controlados en esa divisa.
+    await tapB('.tabbar [data-tab="ajustes"]');
+    await budPage.waitForTimeout(300);
+    await tapB('#add-account');
+    await budPage.waitForTimeout(300);
+    await budPage.fill('[name=name]', 'Cuenta budget CAD · prueba');
+    await budPage.selectOption('[name=type]', 'debit');
+    await budPage.selectOption('[name=currency]', 'CAD');
+    await tapB('#save');
+    await budPage.waitForTimeout(400);
+    const budAccId = await budPage.evaluate(() => {
+      const row = [...document.querySelectorAll('[data-action="account-edit"]')].find((b) => b.closest('.wallet')?.textContent?.includes('Cuenta budget CAD · prueba'));
+      return row?.dataset.id || null;
+    });
+    check('Budget · preparación: se pudo crear la cuenta CAD de prueba', !!budAccId);
+
+    if (budAccId) {
+      // Gasto de categoría "Transporte", $300 CAD, realizado.
+      await tapB('.fab[data-action="new"]');
+      await budPage.waitForTimeout(250);
+      await budPage.fill('[name=concept]', 'Gasto Transporte CAD prueba');
+      await budPage.selectOption('[name=category]', 'Transporte');
+      await budPage.selectOption('[name=from]', budAccId);
+      await budPage.fill('input[aria-label="Importe"]', '300');
+      await budPage.evaluate(() => document.querySelector('input[aria-label="Importe"]').blur());
+      await tapB('#save');
+      await budPage.waitForTimeout(300);
+      // Ingreso realizado, $1,000 CAD.
+      await tapB('.fab[data-action="new"]');
+      await budPage.waitForTimeout(250);
+      await budPage.selectOption('[name=kind]', 'income');
+      await budPage.waitForTimeout(300);
+      await budPage.fill('[name=concept]', 'Ingreso CAD prueba');
+      await budPage.selectOption('[name=from]', budAccId);
+      await budPage.fill('input[aria-label="Importe"]', '1000');
+      await budPage.evaluate(() => document.querySelector('input[aria-label="Importe"]').blur());
+      await tapB('#save');
+      await budPage.waitForTimeout(300);
+
+      // Cambia la moneda global de la app a CAD desde Ajustes (el mismo selector "Moneda de
+      // los indicadores" que ya usan Insights/Calendario), y entra a la tab Budget.
+      await tapB('[data-action="set-cur"][data-v="CAD"]');
+      await budPage.waitForTimeout(300);
+      await tapB('.tabbar [data-tab="budget"]');
+      await budPage.waitForTimeout(400);
+
+      check(
+        'Budget: la tab existe, navega ahí y muestra el encabezado "Budget"',
+        (await textB('#s-budget h1')) === 'Budget' && (await budPage.evaluate(() => document.querySelector('.tabbar [data-tab="budget"]').getAttribute('aria-current'))) === 'page'
+      );
+
+      const incomeCardText = () => budPage.evaluate(() => document.querySelector('#s-budget [data-action="budget-income"]')?.textContent || '');
+      check(
+        'Budget: sin meta de ingreso definida todavía, la tarjeta de "Ingreso esperado" dice "Sin meta"',
+        /Sin meta/.test(await incomeCardText()) && /1,000/.test(await incomeCardText())
+      );
+
+      // Define el ingreso esperado en $800 CAD (menor al real de $1,000 → se cumplió).
+      await tapB('[data-action="budget-income"]');
+      await budPage.waitForTimeout(300);
+      await budPage.fill('input[aria-label^="Ingreso mensual esperado"]', '800');
+      await budPage.evaluate(() => document.querySelector('input[aria-label^="Ingreso mensual esperado"]').blur());
+      await tapB('#save');
+      await budPage.waitForTimeout(400);
+      const incomeCardCls = await budPage.evaluate(() => document.querySelector('#s-budget [data-action="budget-income"] .status')?.className || '');
+      check(
+        'Budget: ingreso esperado $800 CAD vs real $1,000 CAD → "Cumplido" (st-ok), con el excedente de $200',
+        /Cumplido/.test(await incomeCardText()) && incomeCardCls.includes('st-ok') && /200/.test(await incomeCardText()),
+        JSON.stringify({ text: await incomeCardText(), cls: incomeCardCls })
+      );
+
+      // Agrega un presupuesto de $200 CAD para "Transporte" (menor al real de $300 → excedido).
+      await tapB('[data-action="add-budget"]');
+      await budPage.waitForTimeout(300);
+      await budPage.selectOption('[name=category]', 'Transporte');
+      await budPage.fill('input[aria-label="Presupuesto mensual"]', '200');
+      await budPage.evaluate(() => document.querySelector('input[aria-label="Presupuesto mensual"]').blur());
+      await tapB('#save');
+      await budPage.waitForTimeout(400);
+      const catRowText = () => budPage.evaluate(() => document.querySelector('#s-budget [data-action="budget-cat"][data-cat="Transporte"]')?.textContent || '');
+      const catRowCls = () => budPage.evaluate(() => document.querySelector('#s-budget [data-action="budget-cat"][data-cat="Transporte"] .status')?.className || '');
+      check(
+        'Budget: presupuesto de "Transporte" $200 CAD vs real $300 CAD → "Excedido" (st-bad), por $100',
+        /Excedido/.test(await catRowText()) && (await catRowCls()).includes('st-bad') && /100/.test(await catRowText()),
+        JSON.stringify({ text: await catRowText(), cls: await catRowCls() })
+      );
+
+      // Quitar el presupuesto (ponerlo en $0): la categoría debe desaparecer de
+      // "Presupuestos por categoría" y reaparecer en "Gastos sin presupuesto" (sigue teniendo
+      // $300 de gasto real, solo que ya sin una meta con la que compararlo).
+      await tapB('[data-action="budget-cat"][data-cat="Transporte"]');
+      await budPage.waitForTimeout(300);
+      await budPage.fill('input[aria-label^="Presupuesto mensual por Transporte"]', '0');
+      await budPage.evaluate(() => document.querySelector('input[aria-label^="Presupuesto mensual por Transporte"]').blur());
+      await tapB('#save');
+      await budPage.waitForTimeout(400);
+      const afterRemove = await budPage.evaluate(() => ({
+        stillBudgeted: !!document.querySelector('#s-budget [data-action="budget-cat"][data-cat="Transporte"] .status'),
+        inUnbudgeted: [...document.querySelectorAll('#s-budget .settings-row')].some((r) => r.textContent.includes('Transporte')),
+      }));
+      check(
+        'Budget: poner el presupuesto de "Transporte" en $0 lo quita de "Presupuestos por categoría" y lo pasa a "Gastos sin presupuesto"',
+        !afterRemove.stillBudgeted && afterRemove.inUnbudgeted,
+        JSON.stringify(afterRemove)
+      );
+
+      // Re-agregarlo desde el acceso rápido de "Gastos sin presupuesto" ("Agregar").
+      await budPage.evaluate(() => {
+        const row = [...document.querySelectorAll('#s-budget .settings-row')].find((r) => r.textContent.includes('Transporte'));
+        row?.querySelector('[data-action="budget-cat"]')?.click();
+      });
+      await budPage.waitForTimeout(300);
+      await budPage.fill('input[aria-label^="Presupuesto mensual por Transporte"]', '500');
+      await budPage.evaluate(() => document.querySelector('input[aria-label^="Presupuesto mensual por Transporte"]').blur());
+      await tapB('#save');
+      await budPage.waitForTimeout(400);
+      const catRowCls2 = await budPage.evaluate(() => document.querySelector('#s-budget [data-action="budget-cat"][data-cat="Transporte"] .status')?.className || '');
+      check(
+        'Budget: re-agregar "Transporte" con $500 CAD (más que el real de $300) vuelve a mostrarlo en "Presupuestos por categoría", ahora "Bien" (st-ok)',
+        catRowCls2.includes('st-ok'),
+        catRowCls2
+      );
+
+      check('Budget: ningún error de consola/JS durante todo este flujo', budErrors.length === 0, JSON.stringify(budErrors));
+    }
+    await budPage.close();
+  }
+
   await browser.close();
 
   // ---------- Reporte ----------

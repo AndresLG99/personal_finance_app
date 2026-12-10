@@ -141,7 +141,7 @@ function lineChart(series,todayStr,w=326,h=96){
   const tx=x(pastEnd),tyv=y(series[pastEnd].v);
   return `<svg class="chart" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" role="img" aria-label="Saldo diario del mes; la línea punteada es la proyección">${past?`<path d="${past}" fill="none" stroke="var(--accent)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`:''}${ti<series.length?`<path d="${fut}" fill="none" stroke="var(--accent)" stroke-width="3" stroke-dasharray="5 7" stroke-linecap="round" opacity=".7" vector-effect="non-scaling-stroke"/>`:''}${ti>0&&ti<=series.length?`<line x1="${tx}" y1="2" x2="${tx}" y2="${h-2}" stroke="#FFFFFF24" vector-effect="non-scaling-stroke"/><circle cx="${tx}" cy="${tyv}" r="5" fill="var(--bg)" stroke="var(--accent)" stroke-width="3" vector-effect="non-scaling-stroke"/>`:''}</svg>`;
 }
-const svgI={insights:'M3 17l5-5 4 3 8-10M15 5h5v5',movimientos:'M8 3l-4 4 4 4M4 7h16M16 13l4 4-4 4M20 17H4',calendario:'M7 3v4M17 3v4M3 11h18M7 5h10a4 4 0 0 1 4 4v8a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V9a4 4 0 0 1 4-4z',ajustes:'M4 7h16M4 17h16M9 4.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM15 14.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z',estrategia:'M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0M12 12m-4.5 0a4.5 4.5 0 1 0 9 0a4.5 4.5 0 1 0 -9 0M12 3v3M12 18v3M3 12h3M18 12h3'};
+const svgI={insights:'M3 17l5-5 4 3 8-10M15 5h5v5',movimientos:'M8 3l-4 4 4 4M4 7h16M16 13l4 4-4 4M20 17H4',calendario:'M7 3v4M17 3v4M3 11h18M7 5h10a4 4 0 0 1 4 4v8a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V9a4 4 0 0 1 4-4z',budget:'M4 19V10M10 19V5M16 19v-6M3 19h18',ajustes:'M4 7h16M4 17h16M9 4.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM15 14.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z',estrategia:'M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0M12 12m-4.5 0a4.5 4.5 0 1 0 9 0a4.5 4.5 0 1 0 -9 0M12 3v3M12 18v3M3 12h3M18 12h3'};
 
 function txIcon(t){if(t.kind==='income'||t.kind==='transfer'||t.kind==='payment')return merchantIcon(t);return merchantIcon(t);}
 function txAmount(t){const c=txCur(t);if(t.kind==='income')return `<span class="amt num pos">+${fmt(t.received??t.amount,c)}</span>`;if(t.kind==='transfer'||t.kind==='payment')return `<span class="amt num neutral">${fmt(t.amount,c)}</span>`;return `<span class="amt num neg">−${fmt(t.amount,c)}</span>`;}
@@ -320,6 +320,76 @@ function vCalendario(){
   ${accountGroupSections(visibleActive(T),a=>walletCard(a,sel,proj),a=>sortAmount(a,cardAmount(a,sel,proj)))}
   <h2 style="padding:0 4px">Movimientos del día</h2>
   <div class="list">${dayTx.length?dayTx.map(txRow).join(''):'<p class="empty">Un día sin movimientos.</p>'}</div>`;
+}
+
+// Tab "Budget": presupuestos de gasto por categoría + un ingreso esperado, cada uno
+// comparado contra lo realmente registrado (status 'done') en el mes en curso. Pedido
+// 2026-12: se definen una sola vez y se repiten cada mes (no mes por mes); editar un
+// presupuesto aplica desde ese momento en adelante, nunca retroactivo (no hay "historial"
+// de presupuestos pasados, solo el valor actual). Igual que el resto de la app, todo vive
+// en la moneda elegida con ui.currency (state.budgets.expenses/income están separados por
+// moneda, para no mezclar cuentas de distinta divisa en una sola comparación).
+function budgetBarCard(title,budget,actual,cur,invert,action,cat){
+  const hasBudget=budget>0;const ratio=hasBudget?actual/budget:0;
+  let label,cls;
+  if(!hasBudget){label=invert?'Sin meta':'Sin presupuesto';cls='st-na';}
+  else if(invert){label=ratio>=1?'Cumplido':ratio>=.8?'Cerca de la meta':'Por debajo';cls=ratio>=1?'st-ok':ratio>=.8?'st-warn':'st-bad';}
+  else {label=ratio<=.8?'Bien':ratio<=1?'Cerca del límite':'Excedido';cls=ratio<=.8?'st-ok':ratio<=1?'st-warn':'st-bad';}
+  const barColor=cls==='st-ok'?'var(--pos)':cls==='st-warn'?'var(--warn)':cls==='st-bad'?'var(--neg)':'var(--muted)';
+  const diff=invert?actual-budget:budget-actual;
+  const diffTxt=!hasBudget?'':invert?(diff>=0?'Superado por '+fmt0(diff,cur):'Faltan '+fmt0(-diff,cur)):(diff>=0?'Quedan '+fmt0(diff,cur):'Excedido por '+fmt0(-diff,cur));
+  const clickable=!!action,tag=clickable?'button':'div',attrs=clickable?` data-action="${action}"${cat?` data-cat="${esc(cat)}"`:''}`:'';
+  return `<${tag}${clickable?' type="button"':''} class="card tight budget-row" style="text-align:left;gap:8px;width:100%"${attrs}>
+    <div class="row-between"><span style="font-size:16px;font-weight:600">${esc(title)}</span><span class="status ${cls}">${label}</span></div>
+    <div class="budget-track"><div class="budget-fill" style="width:${(Math.min(Math.max(ratio,0),1)*100).toFixed(1)}%;background:${barColor}"></div></div>
+    <div class="row-between"><span class="small">${fmt0(actual,cur)}${hasBudget?' de '+fmt0(budget,cur):' este mes'}</span>${hasBudget?`<span class="small num" style="font-weight:600;color:${barColor}">${diffTxt}</span>`:''}</div>
+  </${tag}>`;
+}
+function vBudget(){
+  ensureCurrency();const cur=ui.currency,m=today().slice(0,7);
+  const expBudgets=(state.budgets?.expenses||{})[cur]||{};
+  const incomeBudget=(state.budgets?.income||{})[cur]||0;
+  const {inc:actualIncome,exp:actualExpense}=monthTotalsCur(m,cur);
+  const actualByCat=new Map(categoriesFor(m,cur));
+  const budgetedCats=Object.keys(expBudgets).sort((a,b)=>a.localeCompare(b,'es'));
+  const totalBudgeted=Object.values(expBudgets).reduce((s,v)=>s+v,0);
+  const unbudgeted=categoriesFor(m,cur).filter(([c])=>!(c in expBudgets));
+  return `
+  <div class="head"><div><div class="kicker">${monthYear(m)}</div><h1>Budget</h1></div>
+  <div style="display:flex;gap:8px">${currencies().length>1?`<button class="pill" data-action="currency" aria-label="Cambiar moneda, actual ${cur}">${cur}<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>`:`<span class="pill" aria-label="Moneda ${cur}">${cur}</span>`}</div></div>
+  ${budgetBarCard('Ingreso esperado',incomeBudget,actualIncome,cur,true,'budget-income')}
+  ${budgetBarCard('Gastado este mes (todas las categorías)',totalBudgeted,actualExpense,cur,false,null)}
+  <div class="row-between" style="padding:4px 4px 0"><h2>Presupuestos por categoría</h2><button class="link" data-action="add-budget">＋ Agregar</button></div>
+  ${budgetedCats.length?`<div style="display:flex;flex-direction:column;gap:10px">${budgetedCats.map(c=>budgetBarCard(c,expBudgets[c],actualByCat.get(c)||0,cur,false,'budget-cat',c)).join('')}</div>`:'<p class="empty">Todavía no defines presupuestos de gastos. Agrega uno por categoría para compararlo cada mes contra lo que realmente gastas.</p>'}
+  ${unbudgeted.length?`<div style="display:flex;flex-direction:column;gap:8px"><div class="row-between" style="padding:0 4px"><h2 style="font-size:17px">Gastos sin presupuesto</h2><span class="small">este mes</span></div><div class="list">${unbudgeted.map(([c,n])=>`<div class="settings-row"><span style="display:flex;flex-direction:column;min-width:0"><span style="font-size:15px">${esc(c)}</span><span class="small">${fmt0(n,cur)} este mes</span></span><button type="button" class="link" data-action="budget-cat" data-cat="${esc(c)}">Agregar</button></div>`).join('')}</div></div>`:''}`;
+}
+function budgetCategoryForm(cat,cur){
+  const current=((state.budgets?.expenses||{})[cur]||{})[cat]||0;
+  modal('Presupuesto: '+cat,input('amount','Presupuesto mensual por '+cat,current?current/100:'','number','min="0" step="0.01"')+'<p class="subtle">Se repite cada mes hasta que lo cambies; el cambio aplica desde ahora, no de forma retroactiva. Déjalo en blanco o en $0 para quitar el presupuesto de esta categoría.</p>',async f=>{
+    const next=structuredClone(state);next.budgets=next.budgets||{};next.budgets.expenses=next.budgets.expenses||{};next.budgets.expenses[cur]=next.budgets.expenses[cur]||{};
+    const amt=f.amount?cents(f.amount):0;
+    if(amt>0)next.budgets.expenses[cur][cat]=amt;else delete next.budgets.expenses[cur][cat];
+    await persist(next);
+  });
+}
+function addBudgetForm(cur){
+  const budgeted=new Set(Object.keys((state.budgets?.expenses||{})[cur]||{}));
+  const available=CATEGORIES.filter(c=>c!=='Sin Categoria'&&!budgeted.has(c));
+  if(!available.length){notify('Ya agregaste un presupuesto para todas las categorías.');return;}
+  modal('Agregar presupuesto',select('category','Categoría',Object.fromEntries(available.map(c=>[c,c])),available[0])+input('amount','Presupuesto mensual','','number','required min="0.01" step="0.01"'),async f=>{
+    const next=structuredClone(state);next.budgets=next.budgets||{};next.budgets.expenses=next.budgets.expenses||{};next.budgets.expenses[cur]=next.budgets.expenses[cur]||{};
+    next.budgets.expenses[cur][f.category]=cents(f.amount);
+    await persist(next);
+  });
+}
+function incomeBudgetForm(cur){
+  const current=(state.budgets?.income||{})[cur]||0;
+  modal('Ingreso esperado',input('amount','Ingreso mensual esperado',current?current/100:'','number','min="0" step="0.01"')+'<p class="subtle">Se repite cada mes hasta que lo cambies; el cambio aplica desde ahora, no de forma retroactiva. Déjalo en blanco o en $0 para quitar la meta.</p>',async f=>{
+    const next=structuredClone(state);next.budgets=next.budgets||{};next.budgets.income=next.budgets.income||{};
+    const amt=f.amount?cents(f.amount):0;
+    if(amt>0)next.budgets.income[cur]=amt;else delete next.budgets.income[cur];
+    await persist(next);
+  });
 }
 
 function vAjustes(){
@@ -780,7 +850,7 @@ function closeModalSheet(){document.body.classList.remove('sheet-open');}
 /* ========================================================================
    Render y navegación (pantallas persistentes, panel push, pestañas)
    ======================================================================== */
-const views={insights:vInsights,movimientos:vMovimientos,calendario:vCalendario,ajustes:vAjustes,estrategia:vEstrategia};
+const views={insights:vInsights,movimientos:vMovimientos,calendario:vCalendario,budget:vBudget,ajustes:vAjustes,estrategia:vEstrategia};
 function reveal(el){if(!el)return;el.classList.remove('in');void el.offsetWidth;requestAnimationFrame(()=>requestAnimationFrame(()=>el.classList.add('in')));}
 function render(which,animate){const el=$('#s-'+which);if(!el)return;el.innerHTML=views[which]();if(which==='estrategia')wireEstrategia();if(animate)reveal(el);else el.classList.add('in');}
 function renderAll(){ensureCurrency();Object.keys(views).forEach(k=>render(k,false));if(ui.push)renderPush(false);}
@@ -788,7 +858,7 @@ function setTab(id){
   if(id===ui.tab){if(ui.push){pop();return;}const sc=document.querySelector(`[data-screen="${id}"] .scroller`);sc&&sc.scrollTo({top:0,behavior:'smooth'});return;}
   if(ui.push)pop();ui.tab=id;document.querySelectorAll('.screen').forEach(s=>s.classList.toggle('active',s.dataset.screen===id));
   document.querySelectorAll('[data-tab]').forEach(b=>{if(b.dataset.tab===id)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});
-  const i=['insights','movimientos','calendario','ajustes','estrategia'].indexOf(id);const pill=$('#tpill');if(pill)pill.style.transform=`translateX(${i*69}px)`;
+  const i=['insights','movimientos','calendario','budget','ajustes','estrategia'].indexOf(id);const pill=$('#tpill');if(pill)pill.style.transform=`translateX(${i*55}px)`;
   const mini=$('#mini-icon');if(mini)mini.innerHTML=`<path d="${svgI[id]}"/>`;setCompact(false);render(id,true);
 }
 function setCompact(v){ui.compact=v;document.body.classList.toggle('compact',v);}
@@ -799,7 +869,7 @@ function vOverdue(){
   <div class="list">${list.length?list.map(txRow).join(''):'<p class="empty">No tienes movimientos vencidos sin confirmar.</p>'}</div>`;
 }
 function renderPush(animate){const el=$('#push-content');el.innerHTML=ui.push.type==='salud'?vSalud():ui.push.type==='overdue'?vOverdue():vAccount(ui.push.id);$('#ptitle').textContent=ui.push.type==='salud'?'Salud financiera':ui.push.type==='overdue'?'Vencidos':(account(ui.push.id)?.name||'Cuenta');if(animate){el.classList.remove('in');setTimeout(()=>reveal(el),260);}else el.classList.add('in');}
-function pushView(p){const backs={insights:'Insights',movimientos:'Movimientos',calendario:'Calendario',ajustes:'Ajustes',estrategia:'Estrategia'};$('#back-label').textContent=backs[ui.tab];ui.push=p;const sc=document.querySelector('[data-key="push"]');if(sc){sc.scrollTop=0;onScroll(sc);}renderPush(true);setCompact(false);requestAnimationFrame(()=>document.body.classList.add('pushed'));}
+function pushView(p){const backs={insights:'Insights',movimientos:'Movimientos',calendario:'Calendario',budget:'Budget',ajustes:'Ajustes',estrategia:'Estrategia'};$('#back-label').textContent=backs[ui.tab];ui.push=p;const sc=document.querySelector('[data-key="push"]');if(sc){sc.scrollTop=0;onScroll(sc);}renderPush(true);setCompact(false);requestAnimationFrame(()=>document.body.classList.add('pushed'));}
 function pop(){document.body.classList.remove('pushed');ui.push=null;}
 function onScroll(sc){const key=sc.dataset.key,y=sc.scrollTop,last=ui.scroll[key]||0;ui.scroll[key]=y;
   if(key==='push'){const bar=$('#pushbar');bar.classList.toggle('solid',y>20);$('#ptitle').style.opacity=clamp((y-30)/26,0,1);}
@@ -884,7 +954,7 @@ document.addEventListener('click',e=>{
 document.addEventListener('click',e=>{
   const b=e.target.closest('[data-tab],[data-action]');if(!b)return;
   if(b.dataset.tab&&!b.dataset.action){setTab(b.dataset.tab);return;}
-  const a=b.dataset.action,id=b.dataset.id;
+  const a=b.dataset.action,id=b.dataset.id,cat=b.dataset.cat;
   try{switch(a){
     case 'tab':setTab(b.dataset.tab);break;
     case 'expand':setCompact(false);break;
@@ -897,6 +967,9 @@ document.addEventListener('click',e=>{
     case 'currency':{const c=currencies();ui.currency=c[(c.indexOf(ui.currency)+1)%c.length];renderAll();notify('Moneda: '+ui.currency);break;}
     case 'set-cur':ui.currency=b.dataset.v;renderAll();break;
     case 'categories-modal':categoriesModal();break;
+    case 'budget-cat':budgetCategoryForm(cat,ui.currency);break;
+    case 'add-budget':addBudgetForm(ui.currency);break;
+    case 'budget-income':incomeBudgetForm(ui.currency);break;
     case 'next30-modal':next30Modal();break;
     case 'month':ui.month=monthDate(ui.month+'-01',Number(b.dataset.d),1).slice(0,7);render('movimientos');break;
     case 'cal-month':ui.calMonth=monthDate(ui.calMonth+'-01',Number(b.dataset.d),1).slice(0,7);render('calendario');break;
