@@ -61,6 +61,27 @@ h3{margin:0;font-size:17px;font-weight:600}
 .tx .t1{font-size:16px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tx .t2{font-size:13px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tx .amt{font-size:16px;font-weight:600;white-space:nowrap}
+/* Historial de cuenta: Realizados/Programados siempre en columnas lado a lado
+   (incluso en celular, por decisión explícita de producto), así que cada fila
+   usa una variante compacta de .tx/.ic/.mid-col/.t1/.t2/.amt en vez de la
+   versión completa: ícono más chico y el monto/saldo en una segunda línea
+   bajo el ícono+concepto, no a un lado, porque no entran los tres en ~160px. */
+.hist-split{display:grid;grid-template-columns:1fr 1fr;gap:8px;align-items:start}
+.hist-col{display:flex;flex-direction:column;gap:6px;min-width:0}
+.hist-col-head{display:flex;justify-content:space-between;align-items:baseline;padding:0 6px}
+.hist-col-title{font-size:13px;font-weight:700}
+.hist-col .list{padding:2px 8px;border-radius:16px}
+.hist-col .empty{padding:18px 6px;font-size:13px}
+.tx.hist-row{flex-direction:column;align-items:stretch;gap:3px;padding:9px 0}
+.hist-row-top{display:flex;align-items:center;gap:7px;min-width:0}
+.hist-row-top .merchant-icon{width:26px;height:26px;flex:0 0 26px;border-radius:9px;font-size:12px}
+.hist-row-top .merchant-icon img{padding:2px}
+.hist-row-top .mid-col{gap:1px}
+.hist-row-top .t1{font-size:13px}
+.hist-row-top .t2{font-size:11px}
+.hist-row-amt{display:flex;flex-direction:column;gap:1px;padding-left:33px}
+.hist-row-amt .amt{font-size:13px}
+.hist-row-amt .small{font-size:11px}
 .btn.icon-confirm{width:36px;height:36px;min-height:0;padding:0;border-radius:12px;flex-shrink:0}
 .btn.icon-confirm svg{width:18px;height:18px}
 .badge{display:inline-block;font-size:12px;font-weight:600;color:#FFCF8A;background:#FFC06A1A;padding:2px 8px;border-radius:10px}

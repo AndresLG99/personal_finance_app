@@ -1482,6 +1482,107 @@ function sharedRowAvatar(page, concept) {
     await actPage.close();
   }
 
+  // ---------- Historial de cuenta: columnas "Realizados" y "Programados" lado a lado ----------
+  // Pedido 2026-12: separar el Historial (antes una sola lista mezclada) en dos columnas,
+  // Realizados (de la más reciente a la más antigua) y Programados (de la más próxima a la
+  // más lejana). Se pidió explícitamente "columnas lado a lado" (no apiladas), incluso en
+  // celular, así que aquí se verifica tanto el orden de cada columna como que de verdad
+  // queden una junto a la otra (mismo top, left distinto) en el viewport móvil por default
+  // (390px) de esta prueba, no solo en escritorio.
+  {
+    const { addDays, today: todayFn } = await import(new URL('../finance.js', import.meta.url));
+    const splitPage = await context.newPage();
+    await splitPage.goto(BASE, { waitUntil: 'networkidle' });
+    await splitPage.waitForTimeout(700);
+    const tapS = (sel) => splitPage.evaluate((s) => document.querySelector(s).click(), sel);
+
+    // Cuenta nueva, con un asOf lejano en el pasado, para no depender de qué más haya
+    // acumulado "bank"/"credit" en pruebas anteriores y poder fijar fechas exactas.
+    await tapS('.tabbar [data-tab="ajustes"]');
+    await splitPage.waitForTimeout(300);
+    await tapS('#add-account');
+    await splitPage.waitForTimeout(300);
+    await splitPage.fill('[name=name]', 'Cuenta split historial · prueba');
+    await splitPage.selectOption('[name=type]', 'debit');
+    await splitPage.fill('[name=asOf]', addDays(todayFn(), -60));
+    await tapS('#save');
+    await splitPage.waitForTimeout(400);
+    const splitAccId = await splitPage.evaluate(() => {
+      const row = [...document.querySelectorAll('[data-action="account-edit"]')].find((b) =>
+        b.closest('.wallet')?.textContent?.includes('Cuenta split historial · prueba')
+      );
+      return row?.dataset.id || null;
+    });
+    check('Historial dividido: se pudo crear la cuenta de prueba con asOf en el pasado (preparación)', !!splitAccId);
+
+    if (splitAccId) {
+      const addTx = async (concept, date, status) => {
+        await tapS('.fab[data-action="new"]');
+        await splitPage.waitForTimeout(250);
+        await splitPage.fill('[name=concept]', concept);
+        await splitPage.selectOption('[name=from]', splitAccId);
+        await splitPage.fill('[name=date]', date);
+        await splitPage.selectOption('[name=status]', status);
+        await splitPage.fill('input[aria-label="Importe"]', '100');
+        await splitPage.evaluate(() => document.querySelector('input[aria-label="Importe"]').blur());
+        await tapS('#save');
+        await splitPage.waitForTimeout(300);
+      };
+      // Realizados: del más reciente al más antiguo -> orden esperado reciente, medio, viejo.
+      await addTx('Done viejo', addDays(todayFn(), -30), 'done');
+      await addTx('Done reciente', addDays(todayFn(), -5), 'done');
+      await addTx('Done medio', addDays(todayFn(), -15), 'done');
+      // Programados: de la más próxima a la más lejana -> orden esperado cercano, medio, lejano.
+      await addTx('Prog lejano', addDays(todayFn(), 30), 'pending');
+      await addTx('Prog cercano', addDays(todayFn(), 5), 'pending');
+      await addTx('Prog medio', addDays(todayFn(), 15), 'pending');
+
+      await tapS('.tabbar [data-tab="calendario"]');
+      await splitPage.waitForTimeout(300);
+      await splitPage.evaluate((id) => document.querySelector(`.wallet[data-id="${id}"]`).click(), splitAccId);
+      await splitPage.waitForTimeout(500);
+
+      const layout = await splitPage.evaluate(() => {
+        const cols = [...document.querySelectorAll('#push-content .hist-split .hist-col')];
+        if (cols.length !== 2) return null;
+        const rects = cols.map((c) => c.getBoundingClientRect());
+        const titles = cols.map((c) => c.querySelector('.hist-col-title')?.textContent.trim());
+        const concepts = cols.map((c) => [...c.querySelectorAll('.t1')].map((n) => n.textContent.trim()));
+        return {
+          titles,
+          concepts,
+          sideBySide: Math.abs(rects[0].top - rects[1].top) < 2 && rects[1].left > rects[0].left,
+          gridDisplay: getComputedStyle(document.querySelector('#push-content .hist-split')).display,
+        };
+      });
+
+      check(
+        'Historial dividido: existen las dos columnas, "Realizados" primero y "Programados" después',
+        !!layout && layout.titles[0] === 'Realizados' && layout.titles[1] === 'Programados',
+        JSON.stringify(layout && layout.titles)
+      );
+      check(
+        'Historial dividido: las dos columnas quedan lado a lado (mismo top, una a la derecha de la otra), no apiladas — incluso en el viewport móvil (390px) de esta prueba',
+        !!layout && layout.sideBySide && layout.gridDisplay === 'grid',
+        JSON.stringify(layout)
+      );
+      check(
+        'Historial dividido: "Realizados" ordena de la más reciente a la más antigua (Done reciente, Done medio, Done viejo)',
+        !!layout && JSON.stringify(layout.concepts[0]) === JSON.stringify(['Done reciente', 'Done medio', 'Done viejo']),
+        JSON.stringify(layout && layout.concepts[0])
+      );
+      check(
+        'Historial dividido: "Programados" ordena de la más próxima a la más lejana (Prog cercano, Prog medio, Prog lejano)',
+        !!layout && JSON.stringify(layout.concepts[1]) === JSON.stringify(['Prog cercano', 'Prog medio', 'Prog lejano']),
+        JSON.stringify(layout && layout.concepts[1])
+      );
+
+      await tapS('[data-action="pop"]');
+      await splitPage.waitForTimeout(300);
+    }
+    await splitPage.close();
+  }
+
   // ---------- Regresión: ciclo de facturación correcto al asignar un gasto a un pago ----------
   // Pedido: un gasto de tarjeta debe ir al pago que cae entre la fecha de corte a la que
   // pertenece (ya con el ajuste de fin de semana) y la siguiente fecha de pago; si el gasto
